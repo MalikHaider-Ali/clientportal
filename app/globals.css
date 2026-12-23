@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+:root {
+  /* Core Neutral Canvas & Surfaces (60-30-10) */
+  --bg-canvas: #f5f7fa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eef2f6;
+  --bg-hover: #f8fafc;
+
+  /* Ink & Typography */
+  --ink-primary: #0f172a;
+  --ink-secondary: #334155;
+  --ink-muted: #64748b;
+
+  /* Hairline Borders */
+  --border-hairline: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Institutional Cobalt Accent (10%) */
+  --accent-primary: #0f4c81;
+  --accent-primary-hover: #0a3861;
+  --accent-soft: #ebf3fa;
+  --accent-border: #bfdbfe;
+
+  /* Semantic Status Tokens (paired with icon + text) */
+  --status-approved-text: #15803d;
+  --status-approved-bg: #f0fdf4;
+  --status-approved-border: #bbf7d0;
+
+  --status-pending-text: #b45309;
+  --status-pending-bg: #fffbeb;
+  --status-pending-border: #fde68a;
+
+  --status-rejected-text: #b91c1c;
+  --status-rejected-bg: #fef2f2;
+  --status-rejected-border: #fecaca;
+
+  /* Typography Families */
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Public Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-primary);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Additions below this line. Everything above is the design system as
+   specified, unchanged.
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* Edge adds its own show-password button; the forms here provide one already. */
+input::-ms-reveal {
+  display: none;
+}
+
+/* Styles for the staff sidebar when it is docked and collapsed to icons: `rail:hidden`. */
+@custom-variant rail {
+  @media (width >= 64rem) {
+    [data-sidebar="collapsed"] & {
+      @slot;
+    }
+  }
+}
+
+/*
+ * Tailwind aliases for the tokens above, so components write `bg-surface`,
+ * `text-ink-muted`, `border-hairline`, `bg-approved-bg` and so on. `inline`
+ * makes each utility reference the token directly; no new colors are defined.
+ */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-hover: var(--bg-hover);
+
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+
+  --color-hairline: var(--border-hairline);
+  --color-strong: var(--border-strong);
+
+  --color-accent: var(--accent-primary);
+  --color-accent-hover: var(--accent-primary-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-border: var(--accent-border);
+
+  --color-approved: var(--status-approved-text);
+  --color-approved-bg: var(--status-approved-bg);
+  --color-approved-border: var(--status-approved-border);
+
+  --color-pending: var(--status-pending-text);
+  --color-pending-bg: var(--status-pending-bg);
+  --color-pending-border: var(--status-pending-border);
+
+  --color-rejected: var(--status-rejected-text);
+  --color-rejected-bg: var(--status-rejected-bg);
+  --color-rejected-border: var(--status-rejected-border);
+}

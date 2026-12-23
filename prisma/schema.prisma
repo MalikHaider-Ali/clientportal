@@ -1,0 +1,282 @@
+// Client Onboarding, Document & Approval Portal — Phase 1 data model.
+//
+// The seven PRD tables (clients, client_invites, intake_forms, client_documents,
+// document_approvals, signatures, audit_logs) plus three supporting tables the
+// security requirements need: admin_users, refresh_tokens, rate_limit_buckets.
+//
+// The connection URL is not declared here: Prisma 7 reads it from
+// prisma.config.ts (CLI) and lib/db.ts (runtime).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Enums ─────────────────────────────
+
+enum InviteStatus {
+  invited
+  link_opened
+  form_in_progress
+  form_submitted
+  documents_received
+
+  @@map("invite_status")
+}
+
+enum ServiceType {
+  tax_assessment
+  renunciation
+  tax_return
+  other
+
+  @@map("service_type")
+}
+
+enum DocumentStatus {
+  uploaded
+  awaiting_approval
+  approved
+  rejected
+
+  @@map("document_status")
+}
+
+enum ApprovalStatus {
+  pending
+  approved
+  rejected
+
+  @@map("approval_status")
+}
+
+enum SignatureType {
+  drawn
+  typed
+
+  @@map("signature_type")
+}
+
+enum ActorType {
+  admin
+  client
+  system
+
+  @@map("actor_type")
+}
+
+// ───────────────────────────── Accounts ─────────────────────────────
+
+/// Practice staff. Not in the PRD table list, but role checks need a staff identity.
+model AdminUser {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invitesSent        ClientInvite[]
+  approvalsRequested DocumentApproval[]
+
+  @@map("admin_users")
+}
+
+model Client {
+  id            String   @id @default(uuid()) @db.Uuid
+  name          String
+  /// Stored lower-cased; unique so one email maps to one client account.
+  email         String   @unique
+  /// Null until the client finishes onboarding and sets a password.
+  passwordHash  String?  @map("password_hash")
+  driveFolderId String?  @map("drive_folder_id")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invites     ClientInvite[]
+  intakeForms IntakeForm[]
+  documents   ClientDocument[]
+  approvals   DocumentApproval[]
+  signatures  Signature[]
+
+  @@map("clients")
+}
+
+// ───────────────────────────── Onboarding ─────────────────────────────
+
+model ClientInvite {
+  id          String       @id @default(uuid()) @db.Uuid
+  email       String
+  /// SHA-256 of the raw token. The raw token only ever exists in the email link.
+  tokenHash   String       @unique @map("token_hash")
+  status      InviteStatus @default(invited)
+  expiresAt   DateTime     @map("expires_at") @db.Timestamptz(6)
+  /// Null until the invited person creates their account.
+  clientId    String?      @map("client_id") @db.Uuid
+  /// Set when the token is exchanged for an account — enforces single use.
+  consumedAt  DateTime?    @map("consumed_at") @db.Timestamptz(6)
+  /// Set when an admin reissues the invite; the old link stops working.
+  revokedAt   DateTime?    @map("revoked_at") @db.Timestamptz(6)
+  openedAt    DateTime?    @map("opened_at") @db.Timestamptz(6)
+  invitedById String?      @map("invited_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  client    Client?    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  invitedBy AdminUser? @relation(fields: [invitedById], references: [id], onDelete: SetNull)
+
+  @@index([email])
+  @@index([clientId])
+  @@map("client_invites")
+}
+
+model IntakeForm {
+  id            String      @id @default(uuid()) @db.Uuid
+  clientId      String      @map("client_id") @db.Uuid
+  serviceType   ServiceType @map("service_type")
+  /// Free-text detail, required by validation when service_type = other.
+  clarification String?
+  /// Contact and case fields, validated by Zod before they are stored.
+  answers       Json        @db.JsonB
+  submittedAt   DateTime?   @map("submitted_at") @db.Timestamptz(6)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@map("intake_forms")
+}
+
+// ───────────────────────────── Documents ─────────────────────────────
+
+model ClientDocument {
+  id               String         @id @default(uuid()) @db.Uuid
+  clientId         String         @map("client_id") @db.Uuid
+  driveFileId      String         @map("drive_file_id")
+  fileName         String         @map("file_name")
+  mimeType         String         @map("mime_type")
+  sizeBytes        Int            @map("size_bytes")
+  /// Document type key from the hardcoded checklist (lib/checklists.ts, phase c).
+  docType          String         @map("doc_type")
+  /// Tax year. Set for year-tagged documents; null for category documents.
+  year             Int?
+  /// Category subfolder (ID, engagement letters, signed approvals, correspondence).
+  category         String?
+  /// Who uploaded: the actor type plus that actor's id (client id or admin id).
+  uploadedByType   ActorType      @map("uploaded_by_type")
+  uploadedBy       String         @map("uploaded_by") @db.Uuid
+  status           DocumentStatus @default(uploaded)
+  /// For a signed PDF, the original document it was produced from.
+  sourceDocumentId String?        @map("source_document_id") @db.Uuid
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  client         Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  sourceDocument ClientDocument?    @relation("SignedCopies", fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+  signedCopies   ClientDocument[]   @relation("SignedCopies")
+  approvals      DocumentApproval[]
+
+  @@index([clientId])
+  @@index([clientId, year])
+  @@map("client_documents")
+}
+
+model DocumentApproval {
+  id                String         @id @default(uuid()) @db.Uuid
+  clientDocumentId  String         @map("client_document_id") @db.Uuid
+  clientId          String         @map("client_id") @db.Uuid
+  status            ApprovalStatus @default(pending)
+  requiresSignature Boolean        @default(false) @map("requires_signature")
+  /// Optional note from the admin shown to the client with the request.
+  message           String?
+  /// Rejection reason supplied by the client.
+  reason            String?
+  approvedAt        DateTime?      @map("approved_at") @db.Timestamptz(6)
+  approvedByIp      String?        @map("approved_by_ip")
+  rejectedAt        DateTime?      @map("rejected_at") @db.Timestamptz(6)
+  requestedById     String?        @map("requested_by_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  clientDocument ClientDocument @relation(fields: [clientDocumentId], references: [id], onDelete: Cascade)
+  client         Client         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  requestedBy    AdminUser?     @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  signatures     Signature[]
+
+  @@index([clientId])
+  @@index([clientId, status])
+  @@index([clientDocumentId])
+  @@map("document_approvals")
+}
+
+model Signature {
+  id                   String        @id @default(uuid()) @db.Uuid
+  documentApprovalId   String        @map("document_approval_id") @db.Uuid
+  clientId             String        @map("client_id") @db.Uuid
+  type                 SignatureType
+  /// The name the signer typed (typed signatures) or confirmed (drawn signatures).
+  signerName           String        @map("signer_name")
+  signedPdfDriveFileId String        @map("signed_pdf_drive_file_id")
+  signedAt             DateTime      @default(now()) @map("signed_at") @db.Timestamptz(6)
+  ip                   String
+
+  documentApproval DocumentApproval @relation(fields: [documentApprovalId], references: [id], onDelete: Cascade)
+  client           Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([clientId])
+  @@index([documentApprovalId])
+  @@map("signatures")
+}
+
+// ───────────────────────────── Audit ─────────────────────────────
+
+/// Append-only. No foreign keys on purpose: an audit row must outlive what it describes.
+model AuditLog {
+  id         String    @id @default(uuid()) @db.Uuid
+  actorId    String?   @map("actor_id") @db.Uuid
+  actorType  ActorType @map("actor_type")
+  action     String
+  targetType String?   @map("target_type")
+  targetId   String?   @map("target_id")
+  metadata   Json?     @db.JsonB
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([actorType, actorId])
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ───────────────────────────── Session security ─────────────────────────────
+
+/// Rotating refresh tokens. Every token in one login shares a family_id, so
+/// reuse of an already-rotated token revokes the whole family.
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  familyId  String    @map("family_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  actorType ActorType @map("actor_type")
+  actorId   String    @map("actor_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  rotatedAt DateTime? @map("rotated_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  ip        String?
+  userAgent String?   @map("user_agent")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([familyId])
+  @@index([actorType, actorId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+/// Fixed-window counters for rate limiting. Stored in Postgres so limits hold
+/// across serverless instances.
+model RateLimitBucket {
+  key         String
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+  @@map("rate_limit_buckets")
+}
